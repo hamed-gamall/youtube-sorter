@@ -1599,6 +1599,37 @@
   <script>
     // Public Railway downloader API. Keep this URL in sync with your deployed service.
     const DOWNLOAD_API_BASE = "https://youtube-sorter-production.up.railway.app";
+
+    // Per-device quality cache: avoids repeating the same /formats request
+    // after playlist re-rendering or reopening the same video.
+    const QUALITY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+    const QUALITY_CACHE_PREFIX = "deyb_quality_cache_v1:";
+
+    function readQualityCache(videoUrl) {
+      try {
+        const raw = localStorage.getItem(QUALITY_CACHE_PREFIX + videoUrl);
+        if (!raw) return null;
+        const cached = JSON.parse(raw);
+        if (!cached || !Array.isArray(cached.qualities) || Date.now() - cached.savedAt > QUALITY_CACHE_TTL_MS) {
+          localStorage.removeItem(QUALITY_CACHE_PREFIX + videoUrl);
+          return null;
+        }
+        return cached.qualities;
+      } catch {
+        return null;
+      }
+    }
+
+    function writeQualityCache(videoUrl, qualities) {
+      try {
+        localStorage.setItem(QUALITY_CACHE_PREFIX + videoUrl, JSON.stringify({
+          savedAt: Date.now(),
+          qualities: qualities.map(item => ({ height: Number(item.height) })).filter(item => Number.isFinite(item.height) && item.height > 0)
+        }));
+      } catch {
+        // Private browsing or full storage: continue without caching.
+      }
+    }
     const I18N = {
       ar: {
         langBtn: "English",
@@ -2277,10 +2308,14 @@
           const unavailableText = state.lang === "ar" ? "تعذر تحديد الجودات المتاحة. حاول مرة أخرى." : "Could not detect available qualities. Try again.";
           menu.innerHTML = `<span class="quality-message">${checkingText}</span>`;
           try {
-            const response = await fetch(`${DOWNLOAD_API_BASE}/formats?url=${encodeURIComponent(videoUrl)}`);
-            const payload = await response.json();
-            if (!response.ok) throw new Error(payload.detail || unavailableText);
-            const qualities = Array.isArray(payload.qualities) ? payload.qualities : [];
+            let qualities = readQualityCache(videoUrl);
+            if (qualities === null) {
+              const response = await fetch(`${DOWNLOAD_API_BASE}/formats?url=${encodeURIComponent(videoUrl)}`);
+              const payload = await response.json();
+              if (!response.ok) throw new Error(payload.detail || unavailableText);
+              qualities = Array.isArray(payload.qualities) ? payload.qualities : [];
+              writeQualityCache(videoUrl, qualities);
+            }
             if (!qualities.length) {
               menu.innerHTML = `<span class="quality-message">${state.lang === "ar" ? "لا توجد جودة فيديو قابلة للتنزيل حتى 1080p." : "No downloadable video quality up to 1080p was found."}</span>`;
             } else {
