@@ -7,8 +7,7 @@ RUN apt-get update \
 # Install Deno as the JavaScript runtime recommended by yt-dlp for supported
 # YouTube extraction features. This does not bypass YouTube sign-in/bot checks.
 ENV DENO_INSTALL=/usr/local
-RUN curl -fsSL https://deno.land/install.sh | sh \
-    && ln -sf /usr/local/bin/deno /usr/local/bin/deno
+RUN curl -fsSL https://deno.land/install.sh | sh
 
 WORKDIR /app
 COPY requirements.txt .
